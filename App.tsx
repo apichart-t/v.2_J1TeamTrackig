@@ -26,7 +26,9 @@ import {
   Layers,
   LogOut,
   TrendingUp,
-  Filter
+  Filter,
+  History,
+  ShieldCheck
 } from 'lucide-react';
 import {
   BarChart,
@@ -54,7 +56,7 @@ const API_URLS = {
 };
 
 // ==========================================
-// 📋 INTERFACES (แก้ไขให้ตรงกับ CSV)
+// 📋 INTERFACES
 // ==========================================
 
 interface Department {
@@ -74,7 +76,7 @@ interface Group {
 interface Project {
   project_id: string | number;
   project_name: string;
-  project_status: string; // แก้จาก status เป็น project_status ตาม CSV
+  project_status: string;
   start_date: string;
   end_date?: string;
   budget: number;
@@ -99,7 +101,7 @@ interface Log {
 
 interface UserData {
   user_id: string;
-  username: string; // แก้จาก user_name เป็น username ตาม CSV
+  user_name: string; // Changed from username to match API
   password?: string; 
   full_name: string;
   dept_id: string;
@@ -124,7 +126,7 @@ interface NewProjectFormData {
   start_date: string;
   end_date: string;
   budget: number;
-  project_status: string; // แก้ให้ตรงกับ CSV
+  project_status: string;
 }
 
 interface ProgressLogFormData {
@@ -158,7 +160,7 @@ interface GroupFormData {
 
 interface UserFormData {
   user_id: string;
-  username: string; // แก้ให้ตรงกับ CSV
+  user_name: string; // Changed from username to match API key
   password: string;
   full_name: string;
   dept_id: string;
@@ -170,7 +172,180 @@ interface UserFormData {
 // 🧩 SUB-COMPONENTS
 // ==========================================
 
-// --- Project Timeline View (New Feature) ---
+// --- Login Screen ---
+const LoginScreen: React.FC<{ 
+  onLogin: (u: string, p: string) => Promise<void>; 
+  isLoading: boolean;
+  error: string | null;
+}> = ({ onLogin, isLoading, error }) => {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onLogin(username, password);
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
+      <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden">
+        <div className="bg-gradient-to-r from-blue-600 to-indigo-700 p-8 text-center">
+          <div className="w-16 h-16 bg-white/20 rounded-2xl mx-auto flex items-center justify-center backdrop-blur-sm mb-4">
+             <LayoutDashboard size={32} className="text-white" />
+          </div>
+          <h1 className="text-2xl font-bold text-white">ProjectInsight</h1>
+          <p className="text-blue-100 text-sm mt-1">ระบบติดตามและประเมินผลโครงการ</p>
+        </div>
+        
+        <div className="p-8">
+          <form onSubmit={handleSubmit} className="space-y-6">
+            <div className="space-y-1">
+              <label className="text-sm font-semibold text-slate-700">ชื่อผู้ใช้งาน (Username)</label>
+              <div className="relative">
+                <input 
+                  type="text" 
+                  className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                  placeholder="Enter your username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  disabled={isLoading}
+                />
+                <User className="absolute left-3 top-3.5 text-slate-400 w-5 h-5" />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-sm font-semibold text-slate-700">รหัสผ่าน (Password)</label>
+              <div className="relative">
+                <input 
+                  type="password" 
+                  className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                  placeholder="Enter your password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  disabled={isLoading}
+                />
+                <Lock className="absolute left-3 top-3.5 text-slate-400 w-5 h-5" />
+              </div>
+            </div>
+
+            {error && (
+              <div className="p-3 bg-red-50 text-red-600 text-sm rounded-lg flex items-center gap-2 border border-red-100">
+                <AlertCircle size={16} /> {error}
+              </div>
+            )}
+
+            <button 
+              type="submit" 
+              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl transition-all shadow-lg shadow-blue-500/30 flex items-center justify-center gap-2"
+              disabled={isLoading}
+            >
+              {isLoading ? <RefreshCw className="animate-spin" /> : 'เข้าสู่ระบบ (Sign In)'}
+            </button>
+          </form>
+
+          <div className="mt-8 text-center">
+             <p className="text-xs text-slate-400">© 2024 ProjectInsight AI Analyst System</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// --- History View (New Feature) ---
+const DepartmentHistoryView: React.FC<{
+  logs: Log[];
+  projects: Project[];
+  currentUser: CurrentUser;
+}> = ({ logs, projects, currentUser }) => {
+  // Filter logs based on user department
+  const myDeptLogs = useMemo(() => {
+    // 1. Find projects belonging to my department
+    const myProjectIds = projects
+      .filter(p => currentUser.role === 'Admin' || String(p.dept_id).trim() === String(currentUser.dept_id).trim())
+      .map(p => String(p.project_id));
+    
+    // 2. Filter logs for those projects
+    return logs
+      .filter(l => myProjectIds.includes(String(l.project_id)))
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  }, [logs, projects, currentUser]);
+
+  return (
+    <div className="p-6 lg:p-10 max-w-7xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+      <header className="mb-8">
+        <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
+          <History className="text-indigo-600" /> 
+          {currentUser.role === 'Admin' ? 'ประวัติการรายงานทั้งหมด (All History)' : 'ประวัติการรายงานของหน่วยงาน (Department History)'}
+        </h1>
+        <p className="text-slate-500">
+           {currentUser.role === 'User' ? `แสดงข้อมูลย้อนหลังเฉพาะหน่วยงาน: ${currentUser.dept_id}` : 'แสดงข้อมูลการรายงานของทุกหน่วยงาน'}
+        </p>
+      </header>
+
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        {myDeptLogs.length === 0 ? (
+          <div className="p-10 text-center text-slate-400 flex flex-col items-center">
+             <FileText size={48} className="mb-3 opacity-20"/>
+             <p>ไม่พบประวัติการรายงาน (No history found)</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-slate-50 text-slate-500 uppercase text-xs font-semibold">
+                <tr>
+                  <th className="px-6 py-4">วันที่รายงาน</th>
+                  <th className="px-6 py-4">โครงการ</th>
+                  <th className="px-6 py-4">ช่วงเวลา</th>
+                  <th className="px-6 py-4">ความคืบหน้า</th>
+                  <th className="px-6 py-4">ผลการดำเนินงาน</th>
+                  <th className="px-6 py-4">ผู้รายงาน</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {myDeptLogs.map((log, idx) => {
+                   const project = projects.find(p => String(p.project_id) === String(log.project_id));
+                   return (
+                     <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
+                       <td className="px-6 py-4 font-mono text-slate-600">
+                         {new Date(log.created_at).toLocaleDateString('th-TH', { year: '2-digit', month: 'short', day: 'numeric', hour: '2-digit', minute:'2-digit'})}
+                       </td>
+                       <td className="px-6 py-4">
+                         <div className="font-medium text-slate-800">{project?.project_name || 'Unknown Project'}</div>
+                         <div className="text-xs text-slate-400">{log.project_id}</div>
+                       </td>
+                       <td className="px-6 py-4 text-slate-600">
+                         {new Date(log.period_start).toLocaleDateString('th-TH')} - {new Date(log.period_end).toLocaleDateString('th-TH')}
+                       </td>
+                       <td className="px-6 py-4">
+                         <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                           log.progress_percent >= 100 ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'
+                         }`}>
+                           {log.progress_percent}%
+                         </span>
+                       </td>
+                       <td className="px-6 py-4 max-w-xs">
+                          <p className="truncate text-slate-600" title={log.past_performance}>{log.past_performance}</p>
+                       </td>
+                       <td className="px-6 py-4 text-slate-500">
+                         <div className="flex items-center gap-1.5">
+                           <User size={14}/> {log.reporter_id}
+                         </div>
+                       </td>
+                     </tr>
+                   );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// --- Project Timeline View ---
 const ProjectTimeline: React.FC<{ 
   project: Project; 
   logs: Log[]; 
@@ -251,7 +426,7 @@ const DashboardCharts: React.FC<{ projects: Project[]; logs: Log[] }> = ({ proje
       return {
         name: project.project_name,
         progress: latestLog && latestLog.progress_percent !== undefined ? Number(latestLog.progress_percent) : 0,
-        status: project.project_status // Use updated key
+        status: project.project_status
       };
     }).sort((a, b) => b.progress - a.progress).slice(0, 8);
   }, [projects, logs]);
@@ -259,7 +434,7 @@ const DashboardCharts: React.FC<{ projects: Project[]; logs: Log[] }> = ({ proje
   const statusData = useMemo(() => {
     const counts: Record<string, number> = {};
     projects.forEach(p => {
-      const status = p.project_status || 'Unknown'; // Use updated key
+      const status = p.project_status || 'Unknown';
       counts[status] = (counts[status] || 0) + 1;
     });
     return Object.keys(counts).map(key => ({
@@ -344,7 +519,6 @@ const CreateProjectForm: React.FC<{
   departments: Department[];
   groups: Group[];
 }> = ({ onSubmit, isSubmitting, departments, groups }) => {
-  // Use timestamp for simpler ID generation
   const generateID = () => 'P-' + Date.now().toString().slice(-6);
 
   const [formData, setFormData] = useState<NewProjectFormData>({
@@ -355,7 +529,7 @@ const CreateProjectForm: React.FC<{
     start_date: new Date().toISOString().split('T')[0],
     end_date: '',
     budget: 0,
-    project_status: 'ยังไม่เริ่ม' // Updated key
+    project_status: 'ยังไม่เริ่ม'
   });
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -468,7 +642,7 @@ const CreateProjectForm: React.FC<{
           <div className="space-y-1">
             <label className="block text-sm font-medium text-slate-700">สถานะ</label>
             <select
-              name="project_status" // Updated key
+              name="project_status"
               className="w-full p-3 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
               value={formData.project_status}
               onChange={handleChange}
@@ -554,6 +728,9 @@ const CreateProgressLogForm: React.FC<{
           <h2 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
             <FilePlus className="text-emerald-600" /> รายงานผลการดำเนินการ
           </h2>
+          {currentUser.role === 'User' && (
+             <p className="text-xs text-slate-500 mt-1">แสดงเฉพาะโครงการในสังกัด: {currentUser.dept_id}</p>
+          )}
         </div>
         <div className="font-mono text-xs bg-slate-100 px-2 py-1 rounded text-slate-600">ID: {formData.log_id}</div>
       </div>
@@ -818,7 +995,7 @@ const CreateUserForm: React.FC<{
 }> = ({ departments, onSubmit, isSubmitting }) => {
   const [formData, setFormData] = useState<UserFormData>({
     user_id: 'U' + Math.floor(Math.random() * 10000).toString().padStart(4, '0'),
-    username: '', // Updated key
+    user_name: '', // Changed from username
     password: '',
     full_name: '',
     dept_id: '',
@@ -848,7 +1025,7 @@ const CreateUserForm: React.FC<{
            <div className="space-y-1">
               <label className="block text-sm font-medium text-slate-700">ชื่อผู้ใช้ (Username)</label>
               <div className="relative">
-                <input type="text" name="username" required className="w-full p-3 pl-10 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-orange-500 outline-none" placeholder="username" value={formData.username} onChange={handleChange} />
+                <input type="text" name="user_name" required className="w-full p-3 pl-10 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-orange-500 outline-none" placeholder="username" value={formData.user_name} onChange={handleChange} />
                 <User className="absolute left-3 top-3.5 text-slate-400 w-4 h-4" />
               </div>
            </div>
@@ -903,15 +1080,14 @@ const CreateUserForm: React.FC<{
 // ==========================================
 const App: React.FC = () => {
   // ---- State ----
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'create_project' | 'create_progress_log' | 'departments' | 'groups' | 'users'>('dashboard'); 
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'create_project' | 'create_progress_log' | 'departments' | 'groups' | 'users' | 'history'>('dashboard'); 
   
-  const [currentUser, setCurrentUser] = useState<CurrentUser>({
-    user_id: 'A-001',
-    full_name: 'Admin User',
-    role: 'Admin',
-    dept_id: 'ALL'
-  });
+  // Authentication State
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
+  const [loginError, setLoginError] = useState<string | null>(null);
 
+  // Data State
   const [projects, setProjects] = useState<Project[]>([]);
   const [logs, setLogs] = useState<Log[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -923,7 +1099,6 @@ const App: React.FC = () => {
   
   const [selectedProjectId, setSelectedProjectId] = useState<string | number | null>(null);
   const [showTimeline, setShowTimeline] = useState(false);
-  
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // ---- Filtering State ----
@@ -935,83 +1110,25 @@ const App: React.FC = () => {
     endDate: ''
   });
 
-  const resetFilters = () => {
-    setDashboardFilters({
-      dept_id: currentUser.role === 'User' ? currentUser.dept_id : '',
-      group_id: '',
-      project_id: '',
-      startDate: '',
-      endDate: ''
-    });
+  // ---- Helper: Safe JSON Parse ----
+  const safeJson = async (res: Response, fallback: any = []) => {
+    if (!res.ok) return fallback;
+    try {
+      const json = await res.json();
+      if (Array.isArray(json)) return json;
+      if (json.data && Array.isArray(json.data)) return json.data;
+      return fallback;
+    } catch (e) {
+      console.error("JSON Parse Error", e);
+      return fallback;
+    }
   };
-
-  // ---- Filtering Data based on Role + Dashboard Filters ----
-  
-  // 1. Base Visibility (RBAC)
-  const visibleProjects = useMemo(() => {
-    if (currentUser.role === 'Admin' || currentUser.role === 'Viewer') {
-        return projects;
-    }
-    return projects.filter(p => p.dept_id === currentUser.dept_id); 
-  }, [projects, currentUser]);
-
-  // 2. Applied Filters on Projects
-  const filteredProjects = useMemo(() => {
-    return visibleProjects.filter(p => {
-      // Filter by Department
-      if (dashboardFilters.dept_id && String(p.dept_id) !== String(dashboardFilters.dept_id)) return false;
-      // Filter by Group
-      if (dashboardFilters.group_id && String(p.group_id) !== String(dashboardFilters.group_id)) return false;
-      // Filter by specific Project
-      if (dashboardFilters.project_id && String(p.project_id) !== String(dashboardFilters.project_id)) return false;
-      
-      return true;
-    });
-  }, [visibleProjects, dashboardFilters]);
-
-  // 3. Filter Logs based on Filtered Projects + Date Range
-  const filteredLogs = useMemo(() => {
-     // Get IDs of visible projects
-     const allowedProjectIds = new Set(filteredProjects.map(p => String(p.project_id)));
-     
-     return logs.filter(l => {
-       // Must belong to a filtered project
-       if (!allowedProjectIds.has(String(l.project_id))) return false;
-       
-       // Filter by Period Start
-       if (dashboardFilters.startDate && new Date(l.period_start) < new Date(dashboardFilters.startDate)) return false;
-       // Filter by Period End
-       if (dashboardFilters.endDate && new Date(l.period_end) > new Date(dashboardFilters.endDate)) return false;
-
-       return true;
-     });
-  }, [logs, filteredProjects, dashboardFilters]);
-
-
-  // ---- Cascading Dropdown Options ----
-  const availableGroups = useMemo(() => {
-    if (dashboardFilters.dept_id) {
-      return groups.filter(g => String(g.dept_id) === String(dashboardFilters.dept_id));
-    }
-    return groups;
-  }, [groups, dashboardFilters.dept_id]);
-
-  const availableProjects = useMemo(() => {
-    let projs = visibleProjects;
-    if (dashboardFilters.dept_id) {
-      projs = projs.filter(p => String(p.dept_id) === String(dashboardFilters.dept_id));
-    }
-    if (dashboardFilters.group_id) {
-      projs = projs.filter(p => String(p.group_id) === String(dashboardFilters.group_id));
-    }
-    return projs;
-  }, [visibleProjects, dashboardFilters.dept_id, dashboardFilters.group_id]);
-
 
   // ---- Fetch Data ----
   const fetchData = async () => {
     setLoading(true);
     try {
+      // Always fetch users first if not loaded, or all data
       const [projRes, deptRes, userRes, logRes, groupRes] = await Promise.all([
         fetch(API_URLS.PROJECTS),
         fetch(API_URLS.DEPARTMENTS),
@@ -1020,19 +1137,6 @@ const App: React.FC = () => {
         fetch(API_URLS.GROUPS)
       ]);
       
-      const safeJson = async (res: Response, fallback: any = []) => {
-         if (!res.ok) return fallback;
-         try {
-            const json = await res.json();
-            if (Array.isArray(json)) return json;
-            if (json.data && Array.isArray(json.data)) return json.data;
-            return fallback;
-         } catch (e) {
-            console.error("JSON Parse Error", e);
-            return fallback;
-         }
-      };
-
       const projectsData = await safeJson(projRes);
       const departmentsData = await safeJson(deptRes);
       const usersData = await safeJson(userRes);
@@ -1053,11 +1157,112 @@ const App: React.FC = () => {
     }
   };
 
+  // Initial Fetch (to allow login check against users)
   useEffect(() => {
      fetchData();
   }, []);
 
-  // Sync selected project ID with filtered list
+  // ---- Auth Handlers ----
+  const handleLogin = async (usernameInput: string, passwordInput: string) => {
+    setLoading(true);
+    setLoginError(null);
+    
+    // Simulate network delay for better UX
+    await new Promise(r => setTimeout(r, 800));
+
+    // Verify against fetched users
+    const validUser = users.find(u => u.user_name === usernameInput && String(u.password) === String(passwordInput));
+
+    if (validUser) {
+       if (validUser.status === 'Inactive') {
+          setLoginError("บัญชีผู้ใช้งานถูกระงับ (Account Inactive)");
+       } else {
+          setCurrentUser({
+             user_id: validUser.user_id,
+             full_name: validUser.full_name,
+             role: validUser.role as 'Admin' | 'User' | 'Viewer',
+             dept_id: validUser.dept_id
+          });
+          setIsAuthenticated(true);
+          setActiveTab('dashboard');
+       }
+    } else {
+       setLoginError("ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง");
+    }
+    setLoading(false);
+  };
+
+  const handleLogout = () => {
+    setIsAuthenticated(false);
+    setCurrentUser(null);
+    setDashboardFilters({ dept_id: '', group_id: '', project_id: '', startDate: '', endDate: '' });
+  };
+
+
+  // ---- Filtering Logic ----
+  
+  // 1. Base Visibility (RBAC) - Crucial for "User" Role
+  const visibleProjects = useMemo(() => {
+    if (!currentUser) return [];
+    if (currentUser.role === 'Admin' || currentUser.role === 'Viewer') {
+        return projects;
+    }
+    // Strict Filter for 'User': Only their department
+    // Added trim() to ensure robust matching even with whitespace in spreadsheet
+    return projects.filter(p => String(p.dept_id).trim() === String(currentUser.dept_id).trim()); 
+  }, [projects, currentUser]);
+
+  // 2. Applied Filters on Projects (Dashboard)
+  const filteredProjects = useMemo(() => {
+    return visibleProjects.filter(p => {
+      // Filter by Department (If admin selects one, or strict for user)
+      if (dashboardFilters.dept_id && String(p.dept_id).trim() !== String(dashboardFilters.dept_id).trim()) return false;
+      
+      if (dashboardFilters.group_id && String(p.group_id) !== String(dashboardFilters.group_id)) return false;
+      if (dashboardFilters.project_id && String(p.project_id) !== String(dashboardFilters.project_id)) return false;
+      
+      return true;
+    });
+  }, [visibleProjects, dashboardFilters]);
+
+  // 3. Filter Logs
+  const filteredLogs = useMemo(() => {
+     const allowedProjectIds = new Set(filteredProjects.map(p => String(p.project_id)));
+     return logs.filter(l => {
+       if (!allowedProjectIds.has(String(l.project_id))) return false;
+       if (dashboardFilters.startDate && new Date(l.period_start) < new Date(dashboardFilters.startDate)) return false;
+       if (dashboardFilters.endDate && new Date(l.period_end) > new Date(dashboardFilters.endDate)) return false;
+       return true;
+     });
+  }, [logs, filteredProjects, dashboardFilters]);
+
+
+  // ---- Cascading Dropdown Options ----
+  const availableGroups = useMemo(() => {
+    let relevantGroups = groups;
+    
+    // Strict RBAC for Groups dropdown: If User, only show groups in their dept
+    const filterDeptId = currentUser?.role === 'User' ? currentUser.dept_id : dashboardFilters.dept_id;
+    
+    if (filterDeptId) {
+       relevantGroups = relevantGroups.filter(g => String(g.dept_id).trim() === String(filterDeptId).trim());
+    }
+    
+    return relevantGroups;
+  }, [groups, dashboardFilters.dept_id, currentUser]);
+
+  const availableProjects = useMemo(() => {
+    let projs = visibleProjects; // Start with strict RBAC list
+    if (dashboardFilters.dept_id) {
+      projs = projs.filter(p => String(p.dept_id) === String(dashboardFilters.dept_id));
+    }
+    if (dashboardFilters.group_id) {
+      projs = projs.filter(p => String(p.group_id) === String(dashboardFilters.group_id));
+    }
+    return projs;
+  }, [visibleProjects, dashboardFilters.dept_id, dashboardFilters.group_id]);
+
+  // Sync selected project ID
   useEffect(() => {
       if (!selectedProjectId && filteredProjects.length > 0) {
           setSelectedProjectId(filteredProjects[0].project_id);
@@ -1066,59 +1271,26 @@ const App: React.FC = () => {
       }
   }, [filteredProjects, selectedProjectId]);
   
-  // Set default filters when user changes
+  // Set default filters when user logs in
   useEffect(() => {
-    if (currentUser.role === 'User') {
+    if (isAuthenticated && currentUser && currentUser.role === 'User') {
       setDashboardFilters(prev => ({ ...prev, dept_id: currentUser.dept_id }));
-    } else {
-       // Reset or keep empty for Admin/Viewer
     }
-  }, [currentUser]);
+  }, [isAuthenticated, currentUser]);
 
 
-  // ---- Role Switcher ----
-  const handleRoleSwitch = (e: React.ChangeEvent<HTMLSelectElement>) => {
-      const role = e.target.value as any;
-      
-      let newUserData: CurrentUser = {
-          user_id: 'A-001',
-          full_name: 'Admin User',
-          role: 'Admin',
-          dept_id: 'ALL'
-      };
-
-      if (role === 'User') {
-          const demoDept = departments.length > 0 ? departments[0].dept_id : 'D01';
-          newUserData = {
-              user_id: 'U-005',
-              full_name: 'Regular User',
-              role: 'User',
-              dept_id: demoDept 
-          };
-      } else if (role === 'Viewer') {
-          newUserData = {
-              user_id: 'V-001',
-              full_name: 'Viewer User',
-              role: 'Viewer',
-              dept_id: 'ALL'
-          };
-      }
-
-      setCurrentUser(newUserData);
-      if (
-          (role === 'User' && ['create_project', 'departments', 'groups', 'users'].includes(activeTab)) ||
-          (role === 'Viewer' && activeTab !== 'dashboard')
-      ) {
-          setActiveTab('dashboard');
-      }
+  const resetFilters = () => {
+    setDashboardFilters({
+      dept_id: currentUser?.role === 'User' ? currentUser.dept_id : '',
+      group_id: '',
+      project_id: '',
+      startDate: '',
+      endDate: ''
+    });
   };
 
-  // ---- Generic POST Helper ----
+  // ---- POST Helper ----
   const postData = async (url: string, data: any) => {
-    // Send as POST request. Since these are simple Web Apps, often they are set up to handle POST
-    // and parse body. `no-cors` mode might be needed if not set up perfectly, but usually standard POST works
-    // if GAS is set to 'Anyone'.
-    // Important: Google Apps Script Web App POST often requires stringified body.
     await fetch(url, {
       method: 'POST',
       body: JSON.stringify(data)
@@ -1146,8 +1318,8 @@ const App: React.FC = () => {
     try {
       await postData(API_URLS.LOGS, formData);
       alert("บันทึกรายงานผลเรียบร้อยแล้ว");
-      await fetchData(); // Refresh to see update
-      setActiveTab('dashboard');
+      await fetchData(); 
+      setActiveTab('history'); // Redirect to history to see the new log
     } catch (err) {
       console.error("Create Progress Log Error:", err);
       alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล");
@@ -1162,12 +1334,7 @@ const App: React.FC = () => {
       await postData(API_URLS.DEPARTMENTS, formData);
       alert("สร้างหน่วยงานเรียบร้อยแล้ว");
       await fetchData(); 
-    } catch (err) {
-      console.error("Create Dept Error:", err);
-      alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล");
-    } finally {
-      setIsSubmitting(false);
-    }
+    } catch (err) { alert("Error"); } finally { setIsSubmitting(false); }
   };
 
   const handleCreateGroup = async (formData: GroupFormData) => {
@@ -1176,12 +1343,7 @@ const App: React.FC = () => {
       await postData(API_URLS.GROUPS, formData);
       alert("สร้างกลุ่มงานเรียบร้อยแล้ว");
       await fetchData(); 
-    } catch (err) {
-      console.error("Create Group Error:", err);
-      alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล");
-    } finally {
-      setIsSubmitting(false);
-    }
+    } catch (err) { alert("Error"); } finally { setIsSubmitting(false); }
   };
 
   const handleCreateUser = async (formData: UserFormData) => {
@@ -1190,15 +1352,9 @@ const App: React.FC = () => {
       await postData(API_URLS.USERS, formData);
       alert("สร้างผู้ใช้เรียบร้อยแล้ว");
       await fetchData();
-    } catch (err) {
-      console.error("Create User Error:", err);
-      alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล");
-    } finally {
-      setIsSubmitting(false);
-    }
+    } catch (err) { alert("Error"); } finally { setIsSubmitting(false); }
   };
 
-  // ---- Helper Styles ----
   const getStatusStyle = (status: any) => {
     const s = (typeof status === 'string') ? status.toLowerCase() : '';
     if (s.includes('active') || s.includes('กำลังดำเนินการ') || s === 'in progress') return { text: 'text-blue-400', bg: 'bg-blue-400/10', border: 'border-blue-500/30', icon: <Activity size={16} /> };
@@ -1215,10 +1371,16 @@ const App: React.FC = () => {
   
   const totalProjects = filteredProjects?.length || 0;
   const activeProjects = (filteredProjects || []).filter(p => {
-      const s = String(p.project_status).toLowerCase(); // Updated key
+      const s = String(p.project_status).toLowerCase();
       return s.includes('active') || s.includes('กำลังดำเนินการ');
   }).length;
 
+  // ==== RENDER LOGIN SCREEN IF NOT AUTHENTICATED ====
+  if (!isAuthenticated || !currentUser) {
+     return <LoginScreen onLogin={handleLogin} isLoading={loading} error={loginError} />;
+  }
+
+  // ==== RENDER MAIN APP ====
   return (
     <div className="flex h-screen bg-slate-950 text-slate-200 overflow-hidden font-sans selection:bg-blue-500/30">
       
@@ -1232,6 +1394,8 @@ const App: React.FC = () => {
         </div>
 
         <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
+           <div className="px-4 text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Main Menu</div>
+           
            <button 
              onClick={() => setActiveTab('dashboard')}
              className={`w-full flex items-center gap-3 px-4 py-3.5 rounded-xl transition-all duration-200 group
@@ -1240,39 +1404,50 @@ const App: React.FC = () => {
                  : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'}`}
            >
              <FolderKanban size={20} />
-             <span className="font-medium">Projects</span>
+             <span className="font-medium">Dashboard</span>
            </button>
 
-           {currentUser.role === 'Admin' && (
-             <button 
-               onClick={() => setActiveTab('create_project')}
-               className={`w-full flex items-center gap-3 px-4 py-3.5 rounded-xl transition-all duration-200 group
-                 ${activeTab === 'create_project' 
-                   ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/30' 
-                   : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'}`}
-             >
-               <PlusCircle size={20} />
-               <span className="font-medium">Create Plan</span>
-             </button>
-           )}
-
            {['Admin', 'User'].includes(currentUser.role) && (
-             <button 
-               onClick={() => setActiveTab('create_progress_log')}
-               className={`w-full flex items-center gap-3 px-4 py-3.5 rounded-xl transition-all duration-200 group
-                 ${activeTab === 'create_progress_log' 
-                   ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/30' 
-                   : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'}`}
-             >
-               <FilePlus size={20} />
-               <span className="font-medium">Progress Update</span>
-             </button>
+             <>
+                <button 
+                  onClick={() => setActiveTab('create_progress_log')}
+                  className={`w-full flex items-center gap-3 px-4 py-3.5 rounded-xl transition-all duration-200 group
+                    ${activeTab === 'create_progress_log' 
+                      ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/30' 
+                      : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'}`}
+                >
+                  <FilePlus size={20} />
+                  <span className="font-medium">Progress Update</span>
+                </button>
+
+                <button 
+                  onClick={() => setActiveTab('history')}
+                  className={`w-full flex items-center gap-3 px-4 py-3.5 rounded-xl transition-all duration-200 group
+                    ${activeTab === 'history' 
+                      ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/30' 
+                      : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'}`}
+                >
+                  <History size={20} />
+                  <span className="font-medium">Dept History</span>
+                </button>
+             </>
            )}
 
            {currentUser.role === 'Admin' && (
              <>
                 <div className="my-2 border-t border-slate-800 mx-4"></div>
                 <div className="px-4 text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Management</div>
+
+                <button 
+                  onClick={() => setActiveTab('create_project')}
+                  className={`w-full flex items-center gap-3 px-4 py-3.5 rounded-xl transition-all duration-200 group
+                    ${activeTab === 'create_project' 
+                      ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/30' 
+                      : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'}`}
+                >
+                  <PlusCircle size={20} />
+                  <span className="font-medium">Create Plan</span>
+                </button>
 
                 <button 
                   onClick={() => setActiveTab('departments')}
@@ -1309,10 +1484,10 @@ const App: React.FC = () => {
              </>
            )}
            
-           <div className="mt-auto px-4 pb-4">
+           <div className="mt-auto px-4 pb-4 pt-4">
              <button
-                className="w-full flex items-center gap-3 px-4 py-3.5 rounded-xl text-red-400 hover:bg-slate-800 hover:text-red-300 transition-all duration-200"
-                onClick={() => alert("Logout feature coming soon!")}
+                className="w-full flex items-center gap-3 px-4 py-3.5 rounded-xl text-red-400 bg-red-400/5 hover:bg-red-500/10 hover:text-red-300 transition-all duration-200"
+                onClick={handleLogout}
              >
                 <LogOut size={20} />
                 <span className="font-medium">Sign Out</span>
@@ -1321,28 +1496,20 @@ const App: React.FC = () => {
         </nav>
 
         {/* User Info */}
-        <div className="p-4 border-t border-slate-800/50">
-           <div className="mb-4">
-              <label className="text-[10px] text-slate-500 uppercase font-bold mb-1 block">Simulate Role:</label>
-              <select 
-                value={currentUser.role} 
-                onChange={handleRoleSwitch}
-                className="w-full bg-slate-800 text-slate-300 text-xs rounded border border-slate-700 p-1 focus:ring-1 focus:ring-blue-500 outline-none"
-              >
-                <option value="Admin">Admin (Full Access)</option>
-                <option value="User">User (Dept Restricted)</option>
-                <option value="Viewer">Viewer (Read Only)</option>
-              </select>
-           </div>
+        <div className="p-4 border-t border-slate-800/50 bg-slate-900/50">
            <div className="flex items-center gap-3 px-4 py-3 bg-slate-950/50 rounded-xl border border-slate-800/50">
-              <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white
-                ${currentUser.role === 'Admin' ? 'bg-indigo-500' : currentUser.role === 'User' ? 'bg-emerald-500' : 'bg-orange-500'}
+              <div className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white shadow-md
+                ${currentUser.role === 'Admin' ? 'bg-indigo-500 shadow-indigo-500/20' : currentUser.role === 'User' ? 'bg-emerald-500 shadow-emerald-500/20' : 'bg-orange-500 shadow-orange-500/20'}
               `}>
-                {currentUser.role.substring(0,2).toUpperCase()}
+                {currentUser.role.substring(0,1).toUpperCase()}
               </div>
               <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-white truncate">{currentUser.full_name}</p>
-                  <p className="text-xs text-slate-500 truncate">{currentUser.role} | {currentUser.dept_id}</p>
+                  <p className="text-sm font-bold text-white truncate">{currentUser.full_name}</p>
+                  <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                    <span className="font-medium text-slate-400">{currentUser.role}</span>
+                    <span className="w-1 h-1 rounded-full bg-slate-600"></span>
+                    <span className="truncate">{currentUser.dept_id}</span>
+                  </div>
               </div>
            </div>
         </div>
@@ -1369,10 +1536,11 @@ const App: React.FC = () => {
                         <div className="flex justify-between items-start">
                             <div>
                                 <h1 className="text-3xl font-bold text-white mb-2">Dashboard Overview</h1>
-                                <p className="text-slate-400">
+                                <p className="text-slate-400 flex items-center gap-2">
+                                    <ShieldCheck size={16} />
                                     {currentUser.role === 'User' 
-                                      ? `ภาพรวมโครงการเฉพาะหน่วยงานของคุณ (${currentUser.dept_id})` 
-                                      : 'ภาพรวมโครงการและความคืบหน้าทั้งหมด'}
+                                      ? `แสดงข้อมูลเฉพาะหน่วยงานของคุณ: ${currentUser.dept_id}` 
+                                      : 'ภาพรวมโครงการและความคืบหน้าทั้งหมด (All Departments)'}
                                 </p>
                             </div>
                         </div>
@@ -1385,16 +1553,19 @@ const App: React.FC = () => {
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
                          
-                         {/* Dept Filter */}
+                         {/* Dept Filter - Hide non-relevant options for User */}
                          <div>
                             <select 
-                              className="w-full bg-slate-800 border border-slate-700 text-slate-300 text-sm rounded-lg p-2.5 outline-none focus:ring-1 focus:ring-blue-500"
+                              className={`w-full bg-slate-800 border border-slate-700 text-slate-300 text-sm rounded-lg p-2.5 outline-none focus:ring-1 focus:ring-blue-500 ${currentUser.role === 'User' ? 'opacity-50 cursor-not-allowed' : ''}`}
                               value={dashboardFilters.dept_id}
                               onChange={(e) => setDashboardFilters(prev => ({...prev, dept_id: e.target.value, group_id: '', project_id: ''}))}
                               disabled={currentUser.role === 'User'}
                             >
-                              <option value="">ทั้งหมด (All Departments)</option>
-                              {departments.map(d => (
+                              {currentUser.role !== 'User' && <option value="">ทั้งหมด (All Departments)</option>}
+                              
+                              {departments
+                                .filter(d => currentUser.role !== 'User' || String(d.dept_id).trim() === String(currentUser.dept_id).trim())
+                                .map(d => (
                                 <option key={d.dept_id} value={d.dept_id}>{d.dept_name}</option>
                               ))}
                             </select>
@@ -1551,7 +1722,7 @@ const App: React.FC = () => {
                                                 <p>No activity logs found in this period.</p>
                                             </div>
                                         ) : (
-                                        selectedProjectLogs.slice(0, 3).map((log, index) => ( // Show only top 3
+                                        selectedProjectLogs.slice(0, 3).map((log, index) => (
                                             <div key={index} className="relative group">
                                                 <div className="absolute -left-[23px] mt-1.5 w-3 h-3 rounded-full bg-slate-800 border-2 border-slate-600 group-hover:border-blue-500 group-hover:bg-blue-500 transition-all z-10 shadow-sm"></div>
                                                 <div className="bg-slate-950/50 p-4 rounded-xl border border-slate-800/60 hover:border-slate-700 transition-colors">
@@ -1574,7 +1745,6 @@ const App: React.FC = () => {
                                         <div className="mt-8 pt-6 border-t border-slate-800 flex justify-end">
                                             <button 
                                                 onClick={() => {
-                                                  // Pre-select this project in form
                                                   setActiveTab('create_progress_log');
                                                 }}
                                                 className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium transition-colors"
@@ -1594,6 +1764,15 @@ const App: React.FC = () => {
                     </div>
                 </div>
             )}
+
+             {/* ---------------- VIEW: HISTORY (New) ---------------- */}
+             {activeTab === 'history' && ['Admin', 'User'].includes(currentUser.role) && (
+               <DepartmentHistoryView 
+                 logs={logs}
+                 projects={visibleProjects} 
+                 currentUser={currentUser}
+               />
+             )}
 
              {/* ---------------- VIEW 3: CREATE PROJECT ---------------- */}
              {activeTab === 'create_project' && currentUser.role === 'Admin' && (
@@ -1628,7 +1807,7 @@ const App: React.FC = () => {
 
                     <div className="max-w-5xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
                         <CreateProgressLogForm 
-                            projects={visibleProjects || []}
+                            projects={visibleProjects || []} // Only pass allowed projects
                             groups={groups}
                             departments={departments}
                             onSubmit={handleCreateProgressLog} 
@@ -1762,7 +1941,7 @@ const App: React.FC = () => {
                                             {users.map((u, idx) => (
                                                 <tr key={idx} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/50">
                                                     <td className="px-4 py-3 font-mono text-slate-600">{u.user_id}</td>
-                                                    <td className="px-4 py-3 text-slate-800 font-medium">{u.username}</td>
+                                                    <td className="px-4 py-3 text-slate-800 font-medium">{u.user_name}</td>
                                                     <td className="px-4 py-3 text-slate-600">{u.full_name}</td>
                                                     <td className="px-4 py-3">
                                                         <span className={`px-2 py-0.5 rounded text-xs font-bold ${
